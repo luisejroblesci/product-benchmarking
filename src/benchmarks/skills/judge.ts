@@ -180,12 +180,23 @@ const JUDGE_SYSTEM = [
   'Keep reasoning under 150 words.',
 ].join('\n');
 
-export function buildJudgePrompt(useCase: UseCase, finalAnswer: string, trace: string): string {
+export function buildJudgePrompt(useCase: UseCase, finalAnswer: string, trace: string, target?: BenchConfig['target']): string {
   const rubric = useCase.rubric?.length ? useCase.rubric : GENERIC_RUBRIC;
-  const parts = [
+  const parts: string[] = [];
+  // The agent's system prompt names the target project; the judge must see it too, or it marks
+  // the org/project slug as fabricated when no tool output happens to echo it.
+  if (target) {
+    const known = [
+      `project slug: ${target.projectSlug}`,
+      target.orgSlug ? `org slug: ${target.orgSlug}` : null,
+      target.repo ? `repository checkout: ${target.repo}${target.ref ? `@${target.ref}` : ''}` : null,
+    ].filter(Boolean).join('; ');
+    parts.push(`<context>\nThe agent was told up front which project it is working on (${known}). Treat these identifiers as given, not as claims that need trace evidence.\n</context>`);
+  }
+  parts.push(
     `<question>\n${useCase.prompt}\n</question>`,
     `<rubric>\n${rubric.map((r, i) => `${i + 1}. ${r}`).join('\n')}\n</rubric>`,
-  ];
+  );
   if (useCase.expected) parts.push(`<reference_expectation>\n${useCase.expected}\n</reference_expectation>`);
   parts.push(`<tool_trace>\n${trace.trim() || '(no tool calls)'}\n</tool_trace>`);
   parts.push(`<final_answer>\n${finalAnswer.trim() || '(empty)'}\n</final_answer>`);
@@ -197,7 +208,7 @@ export const judge: Judge = async (cfg, useCase, finalAnswer, trace, abortSignal
   const judgeModel = cfg.judge.id ?? cfg.judge.model;
   const { value } = await judgeStructuredCall<JudgeOutput>(cfg.judge, {
     system: JUDGE_SYSTEM,
-    prompt: buildJudgePrompt(useCase, finalAnswer, trace),
+    prompt: buildJudgePrompt(useCase, finalAnswer, trace, cfg.target),
     schema: judgeSchema,
     abortSignal,
   });
