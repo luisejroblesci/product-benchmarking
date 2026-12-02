@@ -19,8 +19,8 @@ const MUTATING_CLI_WORDS = new Set([
   'disable', 'archive', 'approve',
 ]);
 
-/** MCP tools that change state. rerun_workflow stays allowed. */
-export const BLOCKED_MCP_TOOLS = new Set(['cancel_workflow', 'rollback_deploy_component']);
+/** MCP tools that change state. rerun_workflow stays allowed; trigger_run and approve_job mirror the blocked CLI `trigger`/`approve`. */
+export const BLOCKED_MCP_TOOLS = new Set(['cancel_workflow', 'rollback_deploy_component', 'trigger_run', 'approve_job']);
 
 export function checkCliArgs(args: string[]): string | null {
   const positional = args.filter((a) => !a.startsWith('-'));
