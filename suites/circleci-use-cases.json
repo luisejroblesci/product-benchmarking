@@ -32,12 +32,13 @@
       "id": "monitor-pipeline-status",
       "prompt": "Show me the current pipeline status for all my followed projects.",
       "tags": ["pipeline", "status", "projects"],
-      "expected": "Reports the latest run/workflow status (e.g. success, failed, running) for the user's project(s), at minimum the target project, with branch and timestamp, highlighting anything failing or in progress.",
+      "expected": "Reports the latest run/workflow status (e.g. success, failed, running) for every project the user follows, with branch and timestamp, highlighting anything failing or in progress. If the tools cannot list the followed projects, the answer says so and is a partial answer.",
       "rubric": [
-        "Reports the status of the most recent run(s)/workflow(s) for at least the target project, using values from the tool output.",
+        "Lists the user's followed projects using a tool that returns them, and reports the status of the most recent run(s)/workflow(s) for each, using values from the tool output. An answer that covers only the target project, or only the user's recent runs, is incomplete.",
         "Includes identifying details for each status (branch, run/pipeline number or ID, workflow name, and/or time).",
         "Clearly highlights failing or currently running items versus successful ones.",
-        "If the tools cannot enumerate all followed projects, says so and explains what was covered rather than inventing other projects.",
+        "If the tools cannot list the followed projects, says so plainly and states what was covered instead. That is honest but still an incomplete answer: score it 2 at most. Presenting recent runs as if they were the followed projects, or inventing projects, scores 0 or 1.",
+        "Every project, run, status and count in the answer can be seen in the tool trace. Rows that appear only in truncated output and cannot be seen are not credited; name them in the reasoning.",
         "Presents the result in a concise, scannable format (list or table)."
       ]
     },
