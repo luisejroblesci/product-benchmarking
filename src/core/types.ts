@@ -237,6 +237,43 @@ export interface RunSummary {
     unfinished: number;        // sessions that errored or were skipped (excluded from avgTurns)
   }>;
   skillsDelta: Array<{ model: string; surface: ToolSurfaceKind; passRateDelta: number | null; meanScoreDelta: number | null; tokensDelta: number | null }>;
+  baseline?: BaselineComparison;                        // present when finalized with --baseline (persisted for later plain finalizes)
+}
+
+/** Cell-level metrics compared against a baseline run. */
+export const BASELINE_METRICS = ['avgTurns', 'avgToolCalls', 'p50DurationMs', 'avgTotalTokens', 'passRate', 'meanScore'] as const;
+export type BaselineMetric = (typeof BASELINE_METRICS)[number];
+
+export interface MetricChange { before: number | null; after: number | null; delta: number | null }  // delta = after - before
+
+export interface BaselineCellChange {
+  model: string;
+  condition: Condition;
+  sessions: { before: number; after: number };   // n per side (all sessions in the cell, incl. errored)
+  finished: { before: number; after: number };   // sessions the turn/token/time averages are over
+  metrics: Record<BaselineMetric, MetricChange>;
+}
+
+export interface BaselineCaseChange {
+  caseId: string;
+  model: string;
+  condition: Condition;
+  presence: 'both' | 'baseline-only' | 'this-run-only';
+  passRate: MetricChange;
+  meanScore: MetricChange;
+  avgTurns: MetricChange;
+}
+
+export interface BaselineComparison {
+  runId: string;                  // baseline run id
+  runDir: string;                 // baseline run dir, relative to this run's dir (re-resolved by a plain finalize)
+  startedAt: string | null;
+  generatedAt: string;
+  warnings: string[];             // manifest differences that make the comparison apples-to-oranges
+  cells: BaselineCellChange[];                                      // model x condition present in both runs
+  onlyInBaseline: Array<{ model: string; condition: Condition }>;   // "not in this run"
+  onlyInThisRun: Array<{ model: string; condition: Condition }>;    // "not in baseline"
+  byCase: BaselineCaseChange[];                                     // cases within cells present in both runs
 }
 
 // Live dashboard events for the use-cases benchmark

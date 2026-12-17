@@ -7,6 +7,7 @@ import { runPreflight, printPreflight, preflightOk } from './benchmarks/skills/p
 import { loadConfig, loadSuite, activeModels } from './core/config.js';
 import { inspectRun } from './core/inspect.js';
 import { formatTurnsTable } from './core/summary.js';
+import { formatBaselineComparison } from './core/baseline.js';
 import { saveJSON, loadJSON, exportUC1CSV } from './core/storage.js';
 import { generateUC1Report, saveReport } from './core/report.js';
 import { startUIServer } from './ui/server.js';
@@ -176,10 +177,24 @@ program
 program
   .command('finalize <runDir>')
   .description('Regenerate summary.json, report.html and sessions.csv from sessions.jsonl')
-  .action(async (runDir) => {
-    const summary = await finalizeRun(runDir);
+  .option('--baseline <runDir>', 'Compare against an earlier run (turns, tool calls, time, tokens, pass rate); remembered by later plain finalizes')
+  .option('--no-baseline', 'Drop a baseline comparison previously persisted in summary.json')
+  .action(async (runDir, opts) => {
+    let summary;
+    try {
+      summary = await finalizeRun(runDir, undefined, opts.baseline);
+    } catch (err) {
+      if (opts.baseline === undefined || opts.baseline === false) throw err;
+      console.error(`finalize --baseline: ${err instanceof Error ? err.message : err}`);
+      process.exitCode = 1;
+      return;
+    }
     const manifest = loadJSON<RunManifest>(path.join(runDir, 'manifest.json'));
     console.log(formatTurnsTable(summary, manifest.suite?.caseIds ?? []));
+    if (summary.baseline) {
+      console.log(`\n${formatBaselineComparison(summary.baseline)}`);
+      if (summary.baseline.warnings.length) console.warn(`\nwarning: ${summary.baseline.warnings.length} difference(s) between this run and the baseline (listed above); treat the deltas with care.`);
+    }
     console.log(`\nRegenerated reports in ${runDir}`);
   });
 

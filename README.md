@@ -46,7 +46,7 @@ npm run report           # -> tsx src/cli.ts report
 # no npm wrapper for these — call directly:
 npx tsx src/cli.ts inspect <runDir>
 npx tsx src/cli.ts judge <runDir>
-npx tsx src/cli.ts finalize <runDir>
+npx tsx src/cli.ts finalize <runDir> [--baseline <olderRunDir>]
 npx tsx src/cli.ts serve <runDir>
 ```
 
@@ -91,7 +91,7 @@ src/
 | `preflight` | Verify every configured model + tool surface works, including that the CircleCI token is a member of the target org, without running evals | `--config`, `--suite`, `--models`, `--conditions` |
 | `inspect <runDir>` | Print turn-by-turn timelines for sessions in a run | `--model`, `--condition`, `--case`, `--rep` |
 | `judge <runDir>` | Re-grade sessions whose judge call failed (or all, with `--all`) | `--config`, `--suite`, `--all` |
-| `finalize <runDir>` | Regenerate `summary.json`/`report.html`/`sessions.csv` from `sessions.jsonl` | — |
+| `finalize <runDir>` | Regenerate `summary.json`/`report.html`/`sessions.csv` from `sessions.jsonl`; with `--baseline`, also compare against an earlier run | `--baseline <runDir>`, `--no-baseline` |
 | `serve <runDir>` | Serve a run directory so `report.html` and the transcript viewer work in a browser | `--port` |
 | `report` | Generate an HTML report from a saved UC1 run JSON | `--runs`, `--title`, `--out` |
 
@@ -249,6 +249,8 @@ npx tsx src/cli.ts usecases --cases your-case-id --reps 1
 - **`avgTurns`, `avgToolCalls`, `avgToolErrors`** — **efficiency**: how many turns and tool calls the agent needed to get there, and how often those tool calls errored. This has been the single most revealing signal across runs so far — it's often where skills/MCP help or hurt even when pass rate looks flat. For example, in the latest run, skills cut Sonnet 5's average turns from 11.1 (`cli`) to 8.1 (`cli+skills`) at an equal-or-better score, while for Opus 5.5 skills *raised* turns from 8.2 to 10.6 with no score gain — the same condition can be a clear efficiency win for one model and pure overhead for another.
 - **`p50DurationMs`, `p90DurationMs`** — wall-clock duration.
 - **`skillsDelta`** (end of `summary.json`) — per-model, per-surface (`cli` vs `mcp`) deltas in pass rate, score, and tokens when skills are added — the fastest way to see whether skills paid for themselves for a given model.
+
+**Comparing a re-run against an earlier run.** `finalize <runDir> --baseline <olderRunDir>` adds a "Compared to baseline" section to `report.html` and a `baseline` field to `summary.json`. For every model × condition present in both runs it shows before → after and the change for avg turns, avg tool calls, p50 time, avg tokens, pass rate and mean score (green = better: fewer turns/tool calls/time/tokens, higher pass rate/score), with the sample size `n` on both sides. Cells in only one run are listed as "not in baseline" / "not in this run". A per-case table covers turns, pass rate and score (`byCase` does not carry time, tokens or per-case n). The section and the CLI warn when the manifests differ in target repo/project/ref/commit, skills repo/ref/SHA, cases or reps; a field missing from a manifest is reported as "cannot compare", never guessed. The baseline path is stored in `summary.json` (`baseline.runDir`, relative to the run dir), so a later plain `finalize <runDir>` (or `judge`) recomputes the same comparison; pass `--no-baseline` to drop it. Like any `finalize`, this rewrites the run's `summary.json`/`report.html`, so only use it on a committed run when you intend to commit the regenerated outputs.
 
 To dig past the summary:
 

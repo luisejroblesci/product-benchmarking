@@ -14,6 +14,7 @@ import { emitBenchEvent } from '../../core/emitter.js';
 import { createRunDir, openRunWriter, appendRunIndex, runIndexEntry, exportSessionsCSV, readTranscript } from '../../core/storage.js';
 import { judge, condenseTrace } from './judge.js';
 import { buildSummary } from '../../core/summary.js';
+import { resolveBaseline } from '../../core/baseline.js';
 import { generateUseCaseReport, generateTranscriptViewer } from '../../core/report.js';
 import { redactConfig } from '../../core/config.js';
 import type {
@@ -58,11 +59,21 @@ function skippedRecord(runId: string, t: Task, reason: string): SessionRecord {
   };
 }
 
-/** Rebuilds summary.json, report.html, transcript.html, sessions.csv from sessions.jsonl. */
-export async function finalizeRun(runDir: string, writer: RunWriter = openRunWriter(runDir)): Promise<RunSummary> {
+/**
+ * Rebuilds summary.json, report.html, transcript.html, sessions.csv from sessions.jsonl.
+ * `baselineDir` compares against an earlier run; omitted, a baseline persisted in the existing summary.json is kept
+ * (recomputed from its run dir); `false` clears it.
+ */
+export async function finalizeRun(
+  runDir: string,
+  writer: RunWriter = openRunWriter(runDir),
+  baselineDir?: string | false,
+): Promise<RunSummary> {
   const manifest = JSON.parse(fs.readFileSync(path.join(runDir, 'manifest.json'), 'utf-8')) as RunManifest;
   const records = writer.readSessions();
   const summary = buildSummary(manifest.runId, records);
+  const baseline = resolveBaseline(runDir, { manifest, summary }, baselineDir);
+  if (baseline) summary.baseline = baseline;
   writer.writeSummary(summary);
   fs.writeFileSync(path.join(runDir, 'report.html'), generateUseCaseReport(manifest, summary, records));
   fs.writeFileSync(path.join(runDir, 'transcript.html'), generateTranscriptViewer());

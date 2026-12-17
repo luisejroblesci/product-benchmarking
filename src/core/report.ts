@@ -2,7 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import type {
   UC1RunResult, RunManifest, RunSummary, SessionRecord, CellSummary, Condition,
+  BaselineComparison, BaselineMetric, MetricChange,
 } from './types.js';
+import { HIGHER_IS_BETTER } from './baseline.js';
 
 function fmtMs(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
@@ -141,6 +143,63 @@ function counterpart(c: Condition): Condition {
   return (c.endsWith('+skills') ? c.slice(0, -'+skills'.length) : `${c}+skills`) as Condition;
 }
 
+/** "before → after (±delta)", the delta green when it is an improvement for `metric` and red when a regression. */
+function changeHtml(c: MetricChange, metric: BaselineMetric, f: (n: number | null) => string, fDelta: (n: number) => string): string {
+  const d = c.delta;
+  const cls = d === null || d === 0 ? '' : (d > 0) === HIGHER_IS_BETTER[metric] ? 'pos' : 'neg';
+  const deltaHtml = d === null ? '' : ` <span class="${cls}">(${d > 0 ? '+' : d < 0 ? '−' : '±'}${fDelta(Math.abs(d))})</span>`;
+  return `<span class="muted">${f(c.before)}</span> → ${f(c.after)}${deltaHtml}`;
+}
+
+const trimNum = (n: number | null, d = 1) => (n === null ? '–' : Number.isInteger(n) ? String(n) : n.toFixed(d));
+
+function baselineSectionHtml(cmp: BaselineComparison): string {
+  const short = cmp.runId.slice(0, 8);
+  const warn = cmp.warnings.length
+    ? `<div class="note"><b class="amber">Runs differ</b> — treat the deltas with care.<ul>${cmp.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`
+    : '';
+  const nCell = (before: number, after: number, fin: { before: number; after: number }) =>
+    `${before} → ${after}${fin.before !== before || fin.after !== after ? `<div class="muted small">finished ${fin.before} → ${fin.after}</div>` : ''}`;
+  const tokens = (n: number | null) => int(n);
+  const rows = cmp.cells.map((c) => {
+    const m = c.metrics;
+    return `<tr><td>${esc(c.model)}</td><td><code>${esc(c.condition)}</code></td><td>${nCell(c.sessions.before, c.sessions.after, c.finished)}</td>
+      <td>${changeHtml(m.avgTurns, 'avgTurns', (n) => trimNum(n), (n) => n.toFixed(1))}</td>
+      <td>${changeHtml(m.avgToolCalls, 'avgToolCalls', (n) => trimNum(n), (n) => n.toFixed(1))}</td>
+      <td>${changeHtml(m.p50DurationMs, 'p50DurationMs', (n) => ms(n), (n) => fmtMs(Math.round(n)))}</td>
+      <td>${changeHtml(m.avgTotalTokens, 'avgTotalTokens', tokens, (n) => int(n))}</td>
+      <td>${changeHtml(m.passRate, 'passRate', (n) => pct(n), (n) => `${(n * 100).toFixed(0)}pp`)}</td>
+      <td>${changeHtml(m.meanScore, 'meanScore', (n) => num(n, 2), (n) => n.toFixed(2))}</td></tr>`;
+  }).join('');
+  const table = cmp.cells.length
+    ? `<div class="scroll"><table><thead><tr><th>Model</th><th>Condition</th><th>n (baseline → this run)</th><th>Avg turns</th><th>Avg tool calls</th><th>p50 time</th><th>Avg tokens</th><th>Pass rate</th><th>Mean score</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : '<p class="muted">No model × condition cell is present in both runs.</p>';
+  const list = (xs: Array<{ model: string; condition: string }>) => xs.map((x) => `<code>${esc(x.model)} · ${esc(x.condition)}</code>`).join(', ');
+  const missingNotes = [
+    cmp.onlyInThisRun.length ? `<p class="muted small"><b>Not in baseline:</b> ${list(cmp.onlyInThisRun)}</p>` : '',
+    cmp.onlyInBaseline.length ? `<p class="muted small"><b>Not in this run:</b> ${list(cmp.onlyInBaseline)}</p>` : '',
+  ].join('');
+
+  const presenceLabel = { both: '', 'baseline-only': 'not in this run', 'this-run-only': 'not in baseline' } as const;
+  const caseRows = cmp.byCase.map((c) => `<tr><td><code>${esc(c.caseId)}</code></td><td>${esc(c.model)}</td><td><code>${esc(c.condition)}</code></td>
+      <td>${c.presence === 'both' ? changeHtml(c.avgTurns, 'avgTurns', (n) => trimNum(n), (n) => n.toFixed(1)) : `<span class="muted">${presenceLabel[c.presence]}</span>`}</td>
+      <td>${c.presence === 'both' ? changeHtml(c.passRate, 'passRate', (n) => pct(n), (n) => `${(n * 100).toFixed(0)}pp`) : '<span class="muted">–</span>'}</td>
+      <td>${c.presence === 'both' ? changeHtml(c.meanScore, 'meanScore', (n) => num(n, 2), (n) => n.toFixed(2)) : '<span class="muted">–</span>'}</td></tr>`).join('');
+  const caseTable = cmp.byCase.length
+    ? `<details><summary>Per case (${cmp.byCase.length} rows)</summary><div class="scroll"><table><thead><tr><th>Case</th><th>Model</th><th>Condition</th><th>Avg turns</th><th>Pass rate</th><th>Mean score</th></tr></thead><tbody>${caseRows}</tbody></table></div>
+<p class="muted small">Per-case rows cover turns, pass rate and score only: <code>summary.byCase</code> does not carry time, tokens, tool calls or per-case sample size.</p></details>`
+    : '';
+
+  return `<h2 id="baseline">Compared to baseline <code>${esc(short)}</code></h2>
+<div class="meta">baseline run <code>${esc(cmp.runId)}</code>${cmp.startedAt ? ` · ${esc(new Date(cmp.startedAt).toLocaleString('en-US'))}` : ''} · <code>${esc(cmp.runDir)}</code></div>
+${warn}
+<p class="muted small">Each cell shows baseline → this run, then the change. <span class="pos">Green</span> is an improvement (fewer turns, tool calls, time or tokens; higher pass rate or score), <span class="neg">red</span> a regression. n is sessions per cell; with different n the averages are not equally reliable.</p>
+${table}
+${missingNotes}
+${caseTable}
+`;
+}
+
 export function generateUseCaseReport(manifest: RunManifest, summary: RunSummary, records: SessionRecord[]): string {
   const models = manifest.models.length ? manifest.models : [...new Set(summary.cells.map((c) => c.model))];
   const conditions = manifest.conditions.length ? manifest.conditions : [...new Set(summary.cells.map((c) => c.condition))];
@@ -270,6 +329,7 @@ ${matrix}
 <h2>Skills effect</h2>
 ${deltaTable}
 
+${summary.baseline ? baselineSectionHtml(summary.baseline) : ''}
 <h2>Per case</h2>
 ${caseTable}
 <h2>Turns by case</h2>
